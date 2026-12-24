@@ -36,19 +36,27 @@ class MemoryEntry:
 def clean_response(response: str) -> List[Dict[str, Any]]:
     """
     Cleans the model response by:
-    1. Removing enclosing code block markers (```[language] ... ```).
-    2. Parsing the JSON content safely.
+    1. Parsing the response as JSON.
+    2. If needed, parsing a JSON value inside a code fence.
     3. Returning the value of the "data" key if present, otherwise trying to return the parsed list/dict.
     """
-    pattern = r"```(?:json)?\s*([\s\S]*?)\s*```"
-    match = re.search(pattern, response.strip())
-    cleaned = match.group(1).strip() if match else response.strip()
-
     try:
-        parsed = json.loads(cleaned)
-    except json.JSONDecodeError as e:
-        print(f"JSON decoding error: {str(e)}")
-        return []
+        parsed = json.loads(response)
+    except json.JSONDecodeError as error:
+        # Decode the JSON value before looking for its closing fence. A memory
+        # can itself contain a fenced code example.
+        match = re.search(r"```(?:json)?\s*", response)
+        if not match:
+            print(f"JSON decoding error: {error}")
+            return []
+        try:
+            parsed, end = json.JSONDecoder().raw_decode(response, match.end())
+        except json.JSONDecodeError as e:
+            print(f"JSON decoding error: {e}")
+            return []
+        if not response[end:].lstrip().startswith("```"):
+            print(f"JSON decoding error: {error}")
+            return []
 
     if isinstance(parsed, dict) and "data" in parsed and isinstance(parsed["data"], list):
         return parsed["data"]
